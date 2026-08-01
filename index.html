@@ -1,0 +1,1707 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Declared before any rendering so the browser themes native UI (scrollbars, canvas)
+     and we avoid a flash of un-themed content. Updated by JS when the user pins a mode. -->
+<meta name="color-scheme" content="light dark">
+<title>Random Aesthetic Generator — palettes &amp; font pairings</title>
+<meta name="description" content="Generate cohesive color palettes and Google Fonts pairings, check WCAG AA contrast, save favorites, and export as CSS variables or JSON.">
+
+<!--
+  Trade-off: this is the ONE script that is not deferred. Theme must be applied before
+  first paint, otherwise a user who pinned dark mode sees a white flash. It is tiny,
+  synchronous, and touches nothing but <html> and the color-scheme meta tag.
+-->
+<script>
+  (function () {
+    try {
+      var s = JSON.parse(localStorage.getItem('aesthetic.settings') || '{}');
+      if (s.theme === 'dark' || s.theme === 'light') {
+        document.documentElement.classList.add('theme-' + s.theme);
+        document.querySelector('meta[name="color-scheme"]').content = s.theme;
+      }
+    } catch (e) { /* private mode / disabled storage: fall back to system preference */ }
+  })();
+</script>
+
+<!-- App-shell fonts only. Generated pairings are injected on demand at runtime. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Source+Sans+3:wght@400;600&display=swap">
+
+<style>
+/* ==========================================================================
+   1. Tokens
+   The shell is deliberately quiet: one neutral surface set + one accent.
+   Dark values are assigned twice (system preference, then pinned class) rather
+   than via light-dark(), which is only Baseline-newly-available. The duplication
+   buys support for every browser with zero fallback branching.
+   ========================================================================== */
+:root {
+  color-scheme: light dark;
+
+  --bg: #f9fafb;
+  --surface: #ffffff;
+  --surface-2: #f3f4f6;
+  --border: #e5e7eb;
+  --border-strong: #d1d5db;
+  --text: #111827;
+  --text-muted: #4b5563;
+  --text-faint: #6b7280;
+
+  --accent: #6366f1;
+  --accent-hover: #4f46e5;
+  --accent-ink: #ffffff;
+  --accent-soft: #eef2ff;
+
+  --pass: #056b4e;
+  --pass-bg: #e9f8f1;
+  --fail: #a4232b;
+  --fail-bg: #fdeceb;
+
+  --toast-bg: #111827;
+  --toast-ink: #ffffff;
+
+  --shadow: 0 1px 2px rgba(17, 24, 39, .05), 0 12px 28px -18px rgba(17, 24, 39, .28);
+  --radius: 16px;
+  --radius-sm: 10px;
+  --radius-pill: 999px;
+
+  --dur: 180ms;
+  --ease: cubic-bezier(.2, .7, .3, 1);
+
+  /* The preview surface is fixed in both themes — see §6. */
+  --preview-bg: #ffffff;
+  --preview-ink: #14161c;
+  --preview-muted: #5b6270;
+  --preview-line: #e6e8ec;
+
+  --wrap: 1180px;
+
+  font-family: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+/* Dark values, part 1: follow the OS unless the user pinned light. */
+@media (prefers-color-scheme: dark) {
+  :root:not(.theme-light) {
+    color-scheme: dark;
+    --bg: #1e1e1e;
+    --surface: #262626;
+    --surface-2: #2f2f2f;
+    --border: #3a3a3a;
+    --border-strong: #4a4a4a;
+    --text: #f4f4f5;
+    --text-muted: #b9bcc2;
+    --text-faint: #9ca0a8;
+    --accent: #8b8dfa;
+    --accent-hover: #a5a6fb;
+    --accent-ink: #14142b;
+    --accent-soft: #2b2b45;
+    --pass: #7ee0b4;
+    --pass-bg: #1d2f28;
+    --fail: #ff9b93;
+    --fail-bg: #33211f;
+    --toast-bg: #f4f4f5;
+    --toast-ink: #18181b;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 14px 30px -18px rgba(0, 0, 0, .8);
+  }
+}
+
+/* Dark values, part 2: pinned dark wins even on a light OS. Must follow the query. */
+:root.theme-dark {
+  color-scheme: dark;
+  --bg: #1e1e1e;
+  --surface: #262626;
+  --surface-2: #2f2f2f;
+  --border: #3a3a3a;
+  --border-strong: #4a4a4a;
+  --text: #f4f4f5;
+  --text-muted: #b9bcc2;
+  --text-faint: #9ca0a8;
+  --accent: #8b8dfa;
+  --accent-hover: #a5a6fb;
+  --accent-ink: #14142b;
+  --accent-soft: #2b2b45;
+  --pass: #7ee0b4;
+  --pass-bg: #1d2f28;
+  --fail: #ff9b93;
+  --fail-bg: #33211f;
+  --toast-bg: #f4f4f5;
+  --toast-ink: #18181b;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 14px 30px -18px rgba(0, 0, 0, .8);
+}
+
+/* ==========================================================================
+   2. Base
+   ========================================================================== */
+* { box-sizing: border-box; }
+
+html, body { min-height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, .brand__title, kbd {
+  font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+h1, h2, h3 { margin: 0; line-height: 1.25; letter-spacing: -.011em; }
+
+p { margin: 0; }
+
+ul { margin: 0; padding: 0; list-style: none; }
+
+.wrap {
+  width: 100%;
+  max-width: var(--wrap);
+  margin-inline: auto;
+  padding-inline: clamp(12px, 4vw, 32px);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Single, consistent focus treatment for every interactive element. */
+:where(a, button, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.skip-link {
+  position: absolute;
+  left: 12px; top: -60px;
+  z-index: 20;
+  padding: 10px 14px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  text-decoration: none;
+  transition: top var(--dur) var(--ease);
+}
+.skip-link:focus { top: 12px; }
+
+kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: .72rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+/* ==========================================================================
+   3. Header & footer
+   ========================================================================== */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+/* color-mix is newly available; solid background is the fallback for older engines. */
+@supports not (background: color-mix(in srgb, red 50%, transparent)) {
+  .site-header { background: var(--bg); }
+}
+
+.header__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 14px;
+}
+
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+.brand__mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px; height: 38px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 1.1rem;
+}
+
+.brand__title { font-size: 1.05rem; font-weight: 700; }
+
+.brand__sub {
+  color: var(--text-faint);
+  font-size: .82rem;
+  line-height: 1.35;
+}
+
+.site-footer {
+  padding-block: 28px 40px;
+  color: var(--text-faint);
+  font-size: .82rem;
+}
+.site-footer p + p { margin-top: 6px; }
+
+/* ==========================================================================
+   4. Buttons, chips, tags
+   ========================================================================== */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  font-size: .9rem;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease),
+              color var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn:active { transform: translateY(1px); }
+
+.btn--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.btn--primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--accent-ink); }
+.btn--primary kbd { background: rgba(255, 255, 255, .18); border-color: rgba(255, 255, 255, .35); color: inherit; }
+
+.btn--ghost { background: transparent; }
+
+.chip {
+  padding: 7px 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: .85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.chip:hover { border-color: var(--accent); color: var(--accent); }
+.chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+.tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-family: 'Source Sans 3', sans-serif;
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .02em;
+  vertical-align: 3px;
+}
+
+/* ==========================================================================
+   5. Layout & cards
+   ========================================================================== */
+.controls { padding-block: 22px 6px; }
+
+.controls__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.controls__row + .controls__row { margin-top: 14px; }
+
+.controls__label {
+  color: var(--text-faint);
+  font-size: .82rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.layout {
+  display: grid;
+  gap: 18px;
+  padding-block: 18px 26px;
+  align-items: start;
+}
+@media (min-width: 960px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  }
+  .card--favorites { grid-column: 1 / -1; }
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: clamp(16px, 3vw, 24px);
+}
+
+.card__head { margin-bottom: 16px; }
+.card__head h2 { font-size: 1rem; font-weight: 700; }
+.card__note {
+  margin-top: 6px;
+  color: var(--text-faint);
+  font-size: .84rem;
+  max-width: 62ch;
+}
+.card__foot {
+  margin-top: 14px;
+  color: var(--text-faint);
+  font-size: .78rem;
+}
+
+/* ==========================================================================
+   6. Palette + contrast badges
+   ========================================================================== */
+.swatches {
+  display: grid;
+  /* 116px keeps two columns at a 320px viewport instead of one very tall stack. */
+  grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
+  gap: 12px;
+}
+
+.swatch-item {
+  /* --i drives the staggered entry delay set in renderPalette(). */
+  opacity: 1;
+  translate: 0 0;
+  transition: opacity 220ms var(--ease), translate 220ms var(--ease);
+  transition-delay: calc(var(--i, 0) * 45ms);
+}
+/* Entry animation for freshly inserted nodes. Progressive enhancement:
+   browsers without @starting-style simply show them immediately. */
+@starting-style {
+  .swatch-item { opacity: 0; translate: 0 10px; }
+}
+
+.swatch {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  min-height: 84px;
+  padding: 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  /* Inset ring keeps near-white swatches visible without recoloring them. */
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .16);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.swatch:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .16), 0 8px 18px -10px rgba(0, 0, 0, .5); }
+.swatch:active { transform: translateY(0); }
+
+.swatch__hex {
+  display: block;
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: .82rem;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+.swatch__hint {
+  display: block;
+  margin-top: 2px;
+  font-size: .7rem;
+  opacity: .75;
+}
+
+.contrast { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: .68rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.badge--pass { background: var(--pass-bg); color: var(--pass); }
+.badge--fail { background: var(--fail-bg); color: var(--fail); }
+
+.badge__dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(128, 128, 128, .6);
+}
+
+/* ==========================================================================
+   7. Preview — intentionally theme-independent
+   The shell never restyles what's inside .preview beyond layout, so a palette
+   looks identical in light and dark mode. That is the whole point of the tool.
+   ========================================================================== */
+.pair-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 10px;
+}
+.pair-meta div { font-size: .84rem; color: var(--text-muted); }
+.pair-meta strong { color: var(--text); font-weight: 600; }
+.pair-meta span { color: var(--text-faint); font-size: .78rem; }
+
+.preview {
+  background: var(--preview-bg);
+  color: var(--preview-ink);
+  border: 1px solid var(--preview-line);
+  border-radius: var(--radius-sm);
+  padding: clamp(18px, 4vw, 34px);
+  opacity: 1;
+  transition: opacity 200ms var(--ease);
+}
+/* Dimmed until the webfont is ready, so text doesn't visibly re-flow mid-read. */
+.preview.is-loading { opacity: .55; }
+
+.preview__eyebrow {
+  font-family: var(--pv-body), sans-serif;
+  font-weight: 600;
+  font-size: .74rem;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--pv-accent, var(--preview-muted));
+}
+
+.preview__rule {
+  width: 48px; height: 3px;
+  margin: 14px 0 16px;
+  border-radius: 2px;
+  background: var(--pv-accent, var(--preview-line));
+}
+
+.preview__h1 {
+  font-family: var(--pv-heading), Georgia, serif;
+  font-weight: var(--pv-heading-weight, 700);
+  font-size: clamp(1.7rem, 5.2vw, 2.75rem);
+  line-height: 1.08;
+  letter-spacing: -.02em;
+  text-wrap: balance;
+}
+
+.preview__lede {
+  font-family: var(--pv-body), sans-serif;
+  font-weight: 400;
+  font-size: clamp(1rem, 2.4vw, 1.14rem);
+  line-height: 1.5;
+  margin-top: 12px;
+  color: var(--preview-ink);
+}
+
+.preview__body {
+  font-family: var(--pv-body), sans-serif;
+  font-size: .96rem;
+  line-height: 1.65;
+  margin-top: 14px;
+  color: var(--preview-muted);
+  max-width: 58ch;
+}
+
+.preview__cta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 22px; }
+
+/* A span, not a button: it is a specimen, not a control that does nothing. */
+.preview__btn {
+  display: inline-block;
+  padding: 11px 20px;
+  border-radius: 8px;
+  background: var(--pv-btn-bg, #14161c);
+  color: var(--pv-btn-ink, #fff);
+  font-family: var(--pv-body), sans-serif;
+  font-weight: 600;
+  font-size: .95rem;
+}
+.preview__btn-note { color: var(--preview-muted); font-family: var(--pv-body), sans-serif; font-size: .78rem; }
+
+/* ==========================================================================
+   8. Favorites
+   ========================================================================== */
+.favs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+  gap: 12px;
+}
+
+.fav {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  overflow: hidden;
+  opacity: 1;
+  translate: 0 0;
+  transition: opacity 200ms var(--ease), translate 200ms var(--ease), border-color var(--dur) var(--ease);
+  transition-behavior: allow-discrete;
+}
+@starting-style { .fav { opacity: 0; translate: 0 8px; } }
+.fav[hidden] { display: none; opacity: 0; translate: 0 -6px; }
+.fav:hover { border-color: var(--accent); }
+
+.fav__apply {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: block;
+  padding: 11px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fav__strip { display: flex; height: 22px; border-radius: 5px; overflow: hidden; }
+.fav__strip span { flex: 1; }
+
+.fav__name {
+  display: block;
+  margin-top: 8px;
+  font-size: .86rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fav__fonts {
+  display: block;
+  color: var(--text-faint);
+  font-size: .76rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fav__del {
+  flex: none;
+  width: 40px;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 1rem;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.fav__del:hover { background: var(--fail-bg); color: var(--fail); }
+
+.empty {
+  padding: 18px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-faint);
+  font-size: .88rem;
+  text-align: center;
+}
+
+/* ==========================================================================
+   9. Toast (popover="manual": no light-dismiss, survives other interactions)
+   ========================================================================== */
+#toast {
+  position: fixed;
+  inset: auto 0 22px 0;
+  width: max-content;
+  max-width: min(92vw, 420px);
+  margin: 0 auto;
+  padding: 10px 18px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--toast-bg);
+  color: var(--toast-ink);
+  font-size: .88rem;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 12px 30px -12px rgba(0, 0, 0, .5);
+  display: none;
+  opacity: 0;
+  translate: 0 10px;
+  transition: opacity 180ms var(--ease), translate 180ms var(--ease), display 180ms, overlay 180ms;
+  transition-behavior: allow-discrete;
+}
+/* :is() is forgiving, so browsers lacking :popover-open still honour .is-open. */
+#toast:is(:popover-open, .is-open) { display: block; opacity: 1; translate: 0 0; }
+@starting-style {
+  #toast:is(:popover-open, .is-open) { opacity: 0; translate: 0 10px; }
+}
+
+/* ==========================================================================
+   10. Motion preferences — honour them everywhere, once.
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+  .swatch:hover, .btn:active { transform: none; }
+  @starting-style {
+    .swatch-item, .fav, #toast:is(:popover-open, .is-open) { translate: none; }
+  }
+}
+</style>
+</head>
+<body>
+
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header__inner">
+    <div class="brand">
+      <span class="brand__mark" aria-hidden="true">◍</span>
+      <div>
+        <h1 class="brand__title">Random Aesthetic Generator</h1>
+        <p class="brand__sub">Cohesive palettes and font pairings, with contrast you can check.</p>
+      </div>
+    </div>
+    <!-- A toggle button: the label stays put and aria-pressed carries the state,
+         so it never announces as a different control after being used. -->
+    <button id="themeToggle" class="btn btn--ghost" type="button" aria-pressed="false">
+      <span id="themeIcon" aria-hidden="true">☾</span>
+      <span>Dark mode</span>
+    </button>
+  </div>
+</header>
+
+<main id="main" class="wrap">
+
+  <!-- Actions ------------------------------------------------------------- -->
+  <section class="controls" aria-labelledby="controlsHeading">
+    <h2 class="sr-only" id="controlsHeading">Actions</h2>
+
+    <div class="controls__row">
+      <button id="shuffleBtn" class="btn btn--primary" type="button">
+        Shuffle <kbd>Space</kbd>
+      </button>
+      <button id="saveBtn" class="btn" type="button">Save <kbd>S</kbd></button>
+      <button id="copyCssBtn" class="btn" type="button">Copy CSS variables <kbd>C</kbd></button>
+      <button id="copyJsonBtn" class="btn" type="button">Copy JSON</button>
+      <button id="downloadJsonBtn" class="btn" type="button">Download JSON</button>
+    </div>
+
+    <div class="controls__row">
+      <span class="controls__label" id="presetsLabel">Start from</span>
+      <div class="chips" id="presets" role="group" aria-labelledby="presetsLabel"></div>
+    </div>
+  </section>
+
+  <div class="layout">
+
+    <!-- Palette ----------------------------------------------------------- -->
+    <section class="card" aria-labelledby="paletteHeading">
+      <div class="card__head">
+        <h2 id="paletteHeading">Palette <span class="tag" id="schemeTag">—</span></h2>
+        <p class="card__note">
+          Select a swatch to copy its hex. Badges give the WCAG&nbsp;2.1 contrast ratio against
+          white and black, and whether it passes AA for normal text (4.5:1).
+        </p>
+      </div>
+      <ul class="swatches" id="swatches"></ul>
+    </section>
+
+    <!-- Pairing + live preview -------------------------------------------- -->
+    <section class="card" aria-labelledby="pairingHeading">
+      <div class="card__head">
+        <h2 id="pairingHeading">Pairing <span class="tag" id="moodTag">—</span></h2>
+        <div class="pair-meta" id="pairMeta"></div>
+      </div>
+      <div class="preview" id="preview">
+        <p class="preview__eyebrow" id="pvEyebrow">Field notes</p>
+        <h3 class="preview__h1" id="pvHeadline">Type that carries the idea, not just the words</h3>
+        <div class="preview__rule" aria-hidden="true"></div>
+        <p class="preview__lede">
+          A pairing earns its place when the headline sets a tone and the body text disappears into
+          the reading.
+        </p>
+        <p class="preview__body">
+          Set at a real size, in a real measure, with a real button beside it. Everything below the
+          headline is running text — the kind of paragraph a visitor actually reads before deciding
+          whether to trust the page.
+        </p>
+        <p class="preview__cta">
+          <span class="preview__btn" id="pvBtn">Read the notes</span>
+          <span class="preview__btn-note">Sample button — not interactive</span>
+        </p>
+      </div>
+      <p class="card__foot">
+        The preview keeps a neutral white surface in both UI modes, so a palette reads the same either way.
+      </p>
+    </section>
+
+    <!-- Favorites --------------------------------------------------------- -->
+    <section class="card card--favorites" aria-labelledby="favHeading">
+      <div class="card__head">
+        <h2 id="favHeading">Saved combinations <span class="tag" id="favCount">0</span></h2>
+        <p class="card__note">Saved in this browser only. Select one to re-apply it.</p>
+      </div>
+      <ul class="favs" id="favs"></ul>
+      <p class="empty" id="favEmpty">Nothing saved yet. Press <kbd>S</kbd> to keep the current combination.</p>
+    </section>
+
+  </div>
+</main>
+
+<footer class="site-footer wrap">
+  <p>
+    Shortcuts: <kbd>Space</kbd> shuffle · <kbd>S</kbd> save · <kbd>C</kbd> copy CSS variables.
+    Shortcuts stand down while you are typing or focused on a control.
+  </p>
+  <p>
+    MIT-licensed demo, no build step and no dependencies. Typefaces are served by Google Fonts under
+    the SIL Open Font License and are loaded only when a pairing is chosen.
+  </p>
+</footer>
+
+<!--
+  Two channels for the same message. The visual toast lives in the top layer, and a
+  popover is display:none until shown — content changed while hidden may never be
+  announced. The sr-only region is always in the accessibility tree, so it announces
+  reliably; the toast is therefore hidden from assistive tech to avoid double-reading.
+-->
+<div id="toast" popover="manual" aria-hidden="true"></div>
+<p id="live" class="sr-only" role="status" aria-live="polite"></p>
+
+<!--
+  Trade-off: an inline <script> cannot be deferred (the attribute is ignored), so it sits at
+  the end of <body>, which is equivalent for a single-file deliverable — parsing is complete
+  and nothing blocks first paint.
+-->
+<script>
+'use strict';
+(function () {
+
+  /* ======================================================================
+     Constants & curated data
+     ====================================================================== */
+
+  var STORAGE = {
+    favorites: 'aesthetic.favorites',
+    settings: 'aesthetic.settings'
+  };
+
+  var AA_NORMAL = 4.5;   // WCAG 2.1 AA, normal text
+  var AA_LARGE = 3;      // WCAG 2.1 AA, large text (>=24px, or >=18.66px bold)
+
+  /*
+    Curated font registry. `weights` lists exactly the weights requested from the
+    Google Fonts API — some families (DM Serif Display, Bebas Neue, Archivo Black,
+    Instrument Serif) ship a single weight, and asking for one they don't have
+    returns an error stylesheet instead of a font.
+  */
+  var FONTS = {
+    playfair:     { name: 'Playfair Display',  stack: 'serif',      weights: [400, 700] },
+    fraunces:     { name: 'Fraunces',          stack: 'serif',      weights: [400, 700] },
+    dmSerif:      { name: 'DM Serif Display',  stack: 'serif',      weights: [400] },
+    instrument:   { name: 'Instrument Serif',  stack: 'serif',      weights: [400] },
+    libreBask:    { name: 'Libre Baskerville', stack: 'serif',      weights: [400, 700] },
+    lora:         { name: 'Lora',              stack: 'serif',      weights: [400, 600] },
+    spaceGrotesk: { name: 'Space Grotesk',     stack: 'sans-serif', weights: [400, 700] },
+    syne:         { name: 'Syne',              stack: 'sans-serif', weights: [400, 800] },
+    outfit:       { name: 'Outfit',            stack: 'sans-serif', weights: [400, 700] },
+    bebas:        { name: 'Bebas Neue',        stack: 'sans-serif', weights: [400] },
+    archivoBlack: { name: 'Archivo Black',     stack: 'sans-serif', weights: [400] },
+    oswald:       { name: 'Oswald',            stack: 'sans-serif', weights: [400, 600] },
+    poppins:      { name: 'Poppins',           stack: 'sans-serif', weights: [400, 600] },
+    rubik:        { name: 'Rubik',             stack: 'sans-serif', weights: [400, 600] },
+    workSans:     { name: 'Work Sans',         stack: 'sans-serif', weights: [400, 600] },
+    sourceSans:   { name: 'Source Sans 3',     stack: 'sans-serif', weights: [400, 600] },
+    ibmPlex:      { name: 'IBM Plex Sans',     stack: 'sans-serif', weights: [400, 600] },
+    karla:        { name: 'Karla',             stack: 'sans-serif', weights: [400, 600] },
+    lato:         { name: 'Lato',              stack: 'sans-serif', weights: [400, 700] },
+    manrope:      { name: 'Manrope',           stack: 'sans-serif', weights: [400, 600] },
+    jetbrains:    { name: 'JetBrains Mono',    stack: 'monospace',  weights: [400, 600] }
+  };
+
+  /* Hand-checked pairings only — random family x random family produces junk. */
+  var PAIRINGS = [
+    { heading: 'playfair',     body: 'workSans',   mood: 'Editorial' },
+    { heading: 'playfair',     body: 'lato',       mood: 'Classic' },
+    { heading: 'fraunces',     body: 'manrope',    mood: 'Warm modern' },
+    { heading: 'dmSerif',      body: 'karla',      mood: 'Boutique' },
+    { heading: 'instrument',   body: 'sourceSans', mood: 'Understated' },
+    { heading: 'libreBask',    body: 'karla',      mood: 'Literary' },
+    { heading: 'lora',         body: 'ibmPlex',    mood: 'Journal' },
+    { heading: 'spaceGrotesk', body: 'sourceSans', mood: 'Technical' },
+    { heading: 'spaceGrotesk', body: 'jetbrains',  mood: 'Developer' },
+    { heading: 'syne',         body: 'workSans',   mood: 'Gallery' },
+    { heading: 'outfit',       body: 'lato',       mood: 'Product' },
+    { heading: 'bebas',        body: 'workSans',   mood: 'Poster' },
+    { heading: 'archivoBlack', body: 'rubik',      mood: 'Statement' },
+    { heading: 'oswald',       body: 'lora',       mood: 'Newsstand' },
+    { heading: 'poppins',      body: 'workSans',   mood: 'Friendly' },
+    { heading: 'rubik',        body: 'karla',      mood: 'Utility' },
+    { heading: 'manrope',      body: 'lora',       mood: 'Soft contrast' }
+  ];
+
+  /*
+    Hue offsets per harmony. Index 0 is always the base hue; the first four
+    entries are used for a 4-colour palette, and so on up to six.
+  */
+  var SCHEMES = [
+    { name: 'analogous',     offsets: [0, 22, -22, 44, -44, 12] },
+    { name: 'complementary', offsets: [0, 180, 14, 194, -16, 166] },
+    { name: 'triadic',       offsets: [0, 120, 240, 14, 134, 254] },
+    { name: 'split',         offsets: [0, 152, 208, 18, 170, 226] },
+    { name: 'monochrome',    offsets: [0, 5, -5, 9, -9, 2] },
+    { name: 'accented neutral', offsets: [0, 0, 0, 0, 180, 0] }
+  ];
+
+  /* The three curated defaults, so the page never loads empty. */
+  var PRESETS = [
+    {
+      id: 'minimal',
+      name: 'Minimal',
+      scheme: 'curated',
+      mood: 'Understated',
+      palette: ['#0f172a', '#475569', '#94a3b8', '#e2e8f0', '#f8fafc'],
+      pairing: { heading: 'instrument', body: 'sourceSans' }
+    },
+    {
+      id: 'playful',
+      name: 'Playful',
+      scheme: 'curated',
+      mood: 'Friendly',
+      palette: ['#1a535c', '#4ecdc4', '#ffd93d', '#ff6b6b', '#f7fff7'],
+      pairing: { heading: 'poppins', body: 'workSans' }
+    },
+    {
+      id: 'bold',
+      name: 'Bold',
+      scheme: 'curated',
+      mood: 'Statement',
+      palette: ['#0b0b0b', '#1d3557', '#457b9d', '#e63946', '#f1faee'],
+      pairing: { heading: 'archivoBlack', body: 'rubik' }
+    }
+  ];
+
+  var PREVIEW_SURFACE = '#ffffff'; // must match --preview-bg
+
+  /* ======================================================================
+     Small helpers
+     ====================================================================== */
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  function randInt(min, max) { return min + Math.floor(Math.random() * (max - min + 1)); }
+  function pick(list) { return list[randInt(0, list.length - 1)]; }
+
+  function clamp(n, min, max) { return Math.min(max, Math.max(min, n)); }
+
+  /* Round *down* so a 4.49 never displays as a passing 4.5. */
+  function floor2(n) { return Math.floor(n * 100) / 100; }
+
+  /* ======================================================================
+     Colour maths
+     ====================================================================== */
+
+  function hslToHex(h, s, l) {
+    h = ((h % 360) + 360) % 360;
+    s = clamp(s, 0, 100) / 100;
+    l = clamp(l, 0, 100) / 100;
+    var c = (1 - Math.abs(2 * l - 1)) * s;
+    var x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    var m = l - c / 2;
+    var rgb = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x]
+            : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+    return '#' + rgb.map(function (v) {
+      return Math.round((v + m) * 255).toString(16).padStart(2, '0');
+    }).join('');
+  }
+
+  function hexToRgb(hex) {
+    var h = String(hex).replace('#', '').trim();
+    if (h.length === 3) { h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2]; }
+    var n = parseInt(h, 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+
+  /* WCAG 2.1 relative luminance (sRGB). */
+  function relativeLuminance(hex) {
+    var rgb = hexToRgb(hex);
+    var parts = [rgb.r, rgb.g, rgb.b].map(function (v) {
+      var c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2];
+  }
+
+  /*
+    checkContrast(a, b) -> { ratio, aa, aaLarge, aaa }
+    WCAG 2.1 formula: (Llighter + 0.05) / (Ldarker + 0.05).
+  */
+  function checkContrast(colorA, colorB) {
+    var la = relativeLuminance(colorA);
+    var lb = relativeLuminance(colorB);
+    var ratio = (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    return {
+      ratio: ratio,
+      aa: ratio >= AA_NORMAL,
+      aaLarge: ratio >= AA_LARGE,
+      aaa: ratio >= 7
+    };
+  }
+
+  /* Readable label colour for a swatch: whichever of black/white contrasts more. */
+  function readableInk(hex) {
+    return checkContrast(hex, '#ffffff').ratio >= checkContrast(hex, '#000000').ratio
+      ? '#ffffff' : '#000000';
+  }
+
+  /* ======================================================================
+     Generators
+     ====================================================================== */
+
+  /*
+    getRandomPalette() -> { colors: [hex], scheme: string }
+
+    Cohesion comes from three constraints rather than luck:
+      1. all hues derive from one base hue through a named harmony;
+      2. lightness follows an even ramp from dark to light, so the set always
+         contains something usable as ink and something usable as a surface;
+      3. saturation is pulled in at the extremes, where high chroma looks muddy.
+    The ramp also guarantees the contrast badges show a mix of pass and fail,
+    which is the honest result for any real palette.
+  */
+  function getRandomPalette() {
+    var scheme = pick(SCHEMES);
+    var count = randInt(4, 6);
+    var baseHue = randInt(0, 359);
+    var baseSat = randInt(28, 88);
+    var colors = [];
+    /* For "accented neutral", the accent must land inside the palette we actually
+       generate — and not on the near-black or near-white end, where it reads as dirt. */
+    var accentIndex = randInt(1, Math.max(1, count - 2));
+
+    for (var i = 0; i < count; i++) {
+      var hue = baseHue + scheme.offsets[i];
+
+      /* Even lightness ramp across the palette, with a little jitter. */
+      var t = count === 1 ? 0.5 : i / (count - 1);
+      var light = clamp(12 + t * 82 + randInt(-4, 4), 8, 96);
+
+      /* Ease saturation down as lightness approaches either extreme. */
+      var extremity = Math.abs(light - 50) / 50;
+      var sat = clamp(baseSat * (1 - extremity * 0.45) + randInt(-6, 6), 6, 96);
+
+      /* "accented neutral": everything desaturated except one deliberate accent. */
+      if (scheme.name === 'accented neutral') {
+        if (i === accentIndex) { sat = clamp(baseSat, 55, 90); hue = baseHue + 180; }
+        else { sat = randInt(4, 12); }
+      }
+
+      var hex = hslToHex(hue, sat, light);
+      if (colors.indexOf(hex) !== -1) { hex = hslToHex(hue + 6, sat, light + 3); }
+      colors.push(hex);
+    }
+    return { colors: colors, scheme: scheme.name };
+  }
+
+  /* Builds a render-ready font spec from the registry. */
+  function fontSpec(key, role) {
+    var f = FONTS[key];
+    var weights = f.weights.slice().sort(function (a, b) { return a - b; });
+    return {
+      name: f.name,
+      stack: f.stack,
+      weights: weights,
+      /* Headings take the heaviest requested weight, body copy the lightest. */
+      weight: role === 'heading' ? weights[weights.length - 1] : weights[0]
+    };
+  }
+
+  /* pickFontPair([excludeMood]) -> { heading, body, mood } */
+  function pickFontPair(exclude) {
+    var options = PAIRINGS.filter(function (p) { return p.mood !== exclude; });
+    var p = pick(options.length ? options : PAIRINGS);
+    return { heading: fontSpec(p.heading, 'heading'), body: fontSpec(p.body, 'body'), mood: p.mood };
+  }
+
+  /* ======================================================================
+     Google Fonts injection (lazy — one <link> per unique pairing)
+     ====================================================================== */
+
+  var injectedHrefs = Object.create(null);
+
+  function googleFontsHref(fonts) {
+    var families = [];
+    var seen = Object.create(null);
+
+    fonts.forEach(function (f) {
+      if (!seen[f.name]) { seen[f.name] = {}; families.push(f.name); }
+      f.weights.forEach(function (w) { seen[f.name][w] = true; });
+    });
+
+    var query = families.map(function (name) {
+      var weights = Object.keys(seen[name]).map(Number).sort(function (a, b) { return a - b; });
+      /* The API wants '+' for spaces, not %20. */
+      return 'family=' + encodeURIComponent(name).replace(/%20/g, '+') + ':wght@' + weights.join(';');
+    }).join('&');
+
+    return 'https://fonts.googleapis.com/css2?' + query + '&display=swap';
+  }
+
+  /* applyFonts(fonts) — injects the stylesheet if new, then drives the preview vars. */
+  function applyFonts(fonts) {
+    var href = googleFontsHref([fonts.heading, fonts.body]);
+
+    if (!injectedHrefs[href]) {
+      var link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = href;
+      link.setAttribute('data-generated-fonts', '');
+      document.head.appendChild(link);
+      injectedHrefs[href] = true;
+    }
+
+    var preview = $('preview');
+    preview.style.setProperty('--pv-heading', quoted(fonts.heading.name) + ', ' + fonts.heading.stack);
+    preview.style.setProperty('--pv-body', quoted(fonts.body.name) + ', ' + fonts.body.stack);
+    preview.style.setProperty('--pv-heading-weight', String(fonts.heading.weight));
+
+    /* Dim the preview until the faces are usable, so text doesn't swap mid-read. */
+    if (document.fonts && document.fonts.load) {
+      preview.classList.add('is-loading');
+      var jobs = [
+        document.fonts.load(fonts.heading.weight + ' 1rem ' + quoted(fonts.heading.name)),
+        document.fonts.load(fonts.body.weight + ' 1rem ' + quoted(fonts.body.name))
+      ];
+      var done = function () { preview.classList.remove('is-loading'); };
+      Promise.all(jobs).then(done, done);
+      setTimeout(done, 1500); /* failsafe: never leave the preview dimmed */
+    }
+  }
+
+  function quoted(name) { return '"' + name + '"'; }
+
+  /* ======================================================================
+     State
+     ====================================================================== */
+
+  var current = {
+    palette: [],
+    scheme: '',
+    mood: '',
+    fonts: null,     /* { heading: spec, body: spec } */
+    presetId: null
+  };
+
+  /* ======================================================================
+     Rendering
+     ====================================================================== */
+
+  /* renderPalette(colors) — swatch buttons plus their contrast badges. */
+  function renderPalette(colors) {
+    var list = $('swatches');
+    list.textContent = '';
+
+    colors.forEach(function (hex, i) {
+      var vsWhite = checkContrast(hex, '#ffffff');
+      var vsBlack = checkContrast(hex, '#000000');
+
+      var item = document.createElement('li');
+      item.className = 'swatch-item';
+      item.style.setProperty('--i', String(i)); /* staggered entry delay */
+
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'swatch';
+      btn.style.background = hex;
+      btn.style.color = readableInk(hex);
+      btn.dataset.hex = hex;
+      btn.setAttribute('aria-label', 'Copy ' + hex + ', colour ' + (i + 1) + ' of ' + colors.length);
+      btn.innerHTML = '<span class="swatch__hex">' + hex.toUpperCase() + '</span>' +
+                      '<span class="swatch__hint" aria-hidden="true">Copy</span>';
+
+      var badges = document.createElement('ul');
+      badges.className = 'contrast';
+      badges.appendChild(badge(hex, 'white', '#ffffff', vsWhite));
+      badges.appendChild(badge(hex, 'black', '#000000', vsBlack));
+
+      item.appendChild(btn);
+      item.appendChild(badges);
+      list.appendChild(item);
+    });
+  }
+
+  /*
+    One contrast badge. The terse visual text is hidden from assistive tech and
+    replaced with a full sentence, so a screen reader hears
+    "#1F3A5F on white, 8.42 to 1, passes AA for normal text" rather than "white 8.42 AA".
+  */
+  function badge(hex, label, against, result) {
+    var li = document.createElement('li');
+    li.className = 'badge ' + (result.aa ? 'badge--pass' : 'badge--fail');
+
+    var visual = document.createElement('span');
+    visual.setAttribute('aria-hidden', 'true');
+    visual.innerHTML = '<span class="badge__dot" style="background:' + against + '"></span>' +
+                       floor2(result.ratio).toFixed(2) + ' ' + (result.aa ? 'AA' : 'fail');
+
+    var spoken = document.createElement('span');
+    spoken.className = 'sr-only';
+    spoken.textContent = hex + ' on ' + label + ', contrast ' + floor2(result.ratio).toFixed(2) +
+      ' to 1, ' + (result.aa ? 'passes' : 'fails') + ' WCAG AA for normal text' +
+      (!result.aa && result.aaLarge ? ', passes for large text' : '') + '.';
+
+    li.appendChild(visual);
+    li.appendChild(spoken);
+    return li;
+  }
+
+  /* renderPreview() — pairing metadata plus palette-driven preview accents. */
+  function renderPreview() {
+    var fonts = current.fonts;
+    var preview = $('preview');
+
+    $('moodTag').textContent = current.mood;
+    $('schemeTag').textContent = current.scheme;
+
+    $('pairMeta').innerHTML =
+      '<div>Heading: <strong>' + fonts.heading.name + '</strong> <span>' + fonts.heading.weight + '</span></div>' +
+      '<div>Body: <strong>' + fonts.body.name + '</strong> <span>' + fonts.body.weight + '</span></div>';
+
+    $('pvEyebrow').textContent = current.mood;
+
+    /*
+      Accent choice inside the preview is contrast-led first, then character-led:
+        - eyebrow/rule take the most colourful palette member that still passes AA
+          on the preview surface. Filtering by contrast alone tends to select the
+          near-black, which shows the palette off as if it were greyscale;
+        - the sample button takes the darkest member, with whichever of black/white
+          reads against it.
+      A vivid colour that fails AA is therefore never used for text — which is the
+      honest outcome, and it matches what the badges say.
+    */
+    var legible = current.palette.filter(function (c) {
+      return checkContrast(c, PREVIEW_SURFACE).aa;
+    });
+    var accent = legible.sort(function (a, b) { return chroma(b) - chroma(a); })[0]
+      || darkest(current.palette);
+
+    var btnBg = darkest(current.palette);
+    preview.style.setProperty('--pv-accent', accent);
+    preview.style.setProperty('--pv-btn-bg', btnBg);
+    preview.style.setProperty('--pv-btn-ink', readableInk(btnBg));
+  }
+
+  /* Cheap colourfulness measure (HSV chroma): max channel minus min channel. */
+  function chroma(hex) {
+    var c = hexToRgb(hex);
+    return (Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)) / 255;
+  }
+
+  function darkest(colors) {
+    return colors.slice().sort(function (a, b) {
+      return relativeLuminance(a) - relativeLuminance(b);
+    })[0];
+  }
+
+  /* ======================================================================
+     Apply / shuffle
+     ====================================================================== */
+
+  function applyCombination(combo) {
+    current.palette = combo.palette.slice();
+    current.scheme = combo.scheme || 'custom';
+    current.mood = combo.mood || (combo.fonts ? 'Saved' : '');
+    current.fonts = combo.fonts;
+    current.presetId = combo.presetId || null;
+
+    applyFonts(current.fonts);
+    renderPalette(current.palette);
+    renderPreview();
+    markActivePreset();
+  }
+
+  function comboFromPreset(preset) {
+    return {
+      palette: preset.palette,
+      scheme: preset.scheme,
+      mood: preset.mood,
+      presetId: preset.id,
+      fonts: {
+        heading: fontSpec(preset.pairing.heading, 'heading'),
+        body: fontSpec(preset.pairing.body, 'body')
+      }
+    };
+  }
+
+  function shuffle() {
+    var palette = getRandomPalette();
+    var pair = pickFontPair(current.mood); /* avoid repeating the same pairing twice */
+    applyCombination({
+      palette: palette.colors,
+      scheme: palette.scheme,
+      mood: pair.mood,
+      fonts: { heading: pair.heading, body: pair.body }
+    });
+    announce('Shuffled — ' + pair.mood + ', ' + palette.scheme + ' palette');
+  }
+
+  /* ======================================================================
+     Exports
+     ====================================================================== */
+
+  /* exportCSSVars() -> a paste-ready custom-property block. */
+  function exportCSSVars() {
+    var fonts = current.fonts;
+    var lines = [];
+
+    lines.push('/* ' + current.mood + ' — ' + current.scheme + ' palette */');
+    /* @import is the copy-paste-friendly option; a <link> in <head> is faster
+       because it doesn't block the stylesheet that contains it. */
+    lines.push('@import url("' + googleFontsHref([fonts.heading, fonts.body]) + '"); /* faster: use <link> in <head> */');
+    lines.push('');
+    lines.push(':root {');
+    current.palette.forEach(function (hex, i) {
+      lines.push('  --color-' + (i + 1) + ': ' + hex + ';');
+    });
+    lines.push('  --font-heading: ' + quoted(fonts.heading.name) + ', ' + fonts.heading.stack + ';');
+    lines.push('  --font-body: ' + quoted(fonts.body.name) + ', ' + fonts.body.stack + ';');
+    lines.push('  --font-heading-weight: ' + fonts.heading.weight + ';');
+    lines.push('  --font-body-weight: ' + fonts.body.weight + ';');
+    lines.push('}');
+
+    return lines.join('\n');
+  }
+
+  /*
+    exportJSON() -> the documented interchange shape, and nothing else:
+    { "palette": [...], "fonts": { "heading": "...", "body": "..." } }
+  */
+  function exportJSON() {
+    return JSON.stringify({
+      palette: current.palette.slice(),
+      fonts: { heading: current.fonts.heading.name, body: current.fonts.body.name }
+    }, null, 2);
+  }
+
+  function downloadJSON() {
+    var blob = new Blob([exportJSON()], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'aesthetic-' + slug(current.mood) + '-' + Date.now() + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    /* Revoke on the next tick; revoking synchronously can cancel the download. */
+    setTimeout(function () { URL.revokeObjectURL(url); }, 0);
+    announce('JSON downloaded');
+  }
+
+  function slug(s) {
+    return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'combo';
+  }
+
+  /* ======================================================================
+     Clipboard (async API, with an execCommand fallback for http:// and old browsers)
+     ====================================================================== */
+
+  /*
+    Always resolves or rejects — never throws synchronously. The fallback matters
+    more than it looks: navigator.clipboard is undefined on plain http:// origins,
+    which is exactly how someone will open this file to try it.
+  */
+  function copyText(text) {
+    return new Promise(function (resolve, reject) {
+      var fallback = function () {
+        try { legacyCopy(text); resolve(); } catch (err) { reject(err); }
+      };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(resolve, fallback);
+      } else {
+        fallback();
+      }
+    });
+  }
+
+  function legacyCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    /* Off-screen but still focusable, and fixed so focusing it doesn't scroll. */
+    ta.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    if (!ok) { throw new Error('copy-unavailable'); }
+    return true;
+  }
+
+  function copyAndAnnounce(text, message) {
+    copyText(text).then(
+      function () { announce(message); },
+      function () { announce('Copying is blocked in this browser — select the value and copy manually'); }
+    );
+  }
+
+  /* ======================================================================
+     Toast / live region
+     ====================================================================== */
+
+  var toast = $('toast');
+  var toastTimer = null;
+  var supportsPopover = typeof HTMLElement !== 'undefined' && 'popover' in HTMLElement.prototype;
+
+  function announce(message) {
+    /* Live region first: it is always in the accessibility tree. */
+    $('live').textContent = message;
+
+    toast.textContent = message;
+    clearTimeout(toastTimer);
+
+    if (supportsPopover) {
+      try { if (!toast.matches(':popover-open')) { toast.showPopover(); } }
+      catch (e) { toast.classList.add('is-open'); }
+    } else {
+      toast.classList.add('is-open');
+    }
+
+    toastTimer = setTimeout(function () {
+      if (supportsPopover) { try { toast.hidePopover(); } catch (e) {} }
+      toast.classList.remove('is-open');
+    }, 2400);
+  }
+
+  /* ======================================================================
+     Storage
+     ====================================================================== */
+
+  function readStore(key, fallback) {
+    try {
+      var raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (e) { return fallback; }
+  }
+
+  function writeStore(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+    catch (e) { return false; } /* quota, or storage disabled in private mode */
+  }
+
+  /* ======================================================================
+     Favorites
+     ====================================================================== */
+
+  /* loadFavorites() -> array, defensively filtered so a corrupted entry can't break render. */
+  function loadFavorites() {
+    var list = readStore(STORAGE.favorites, []);
+    if (!Array.isArray(list)) { return []; }
+    return list.filter(function (f) {
+      return f && Array.isArray(f.palette) && f.palette.length && f.fonts && f.fonts.heading && f.fonts.body;
+    });
+  }
+
+  function signature(combo) {
+    return combo.palette.join('|') + '::' + combo.fonts.heading.name + '+' + combo.fonts.body.name;
+  }
+
+  /* saveFavorite() — stores the full font spec (not just names) so re-applying
+     a favorite still knows which weights to request from Google Fonts. */
+  function saveFavorite() {
+    var favorites = loadFavorites();
+    var entry = {
+      id: 'f' + Date.now() + Math.random().toString(36).slice(2, 6),
+      name: current.mood + ' · ' + current.scheme,
+      palette: current.palette.slice(),
+      scheme: current.scheme,
+      mood: current.mood,
+      fonts: { heading: current.fonts.heading, body: current.fonts.body },
+      savedAt: new Date().toISOString()
+    };
+
+    if (favorites.some(function (f) { return signature(f) === signature(entry); })) {
+      announce('Already saved');
+      return;
+    }
+
+    favorites.unshift(entry);
+    if (!writeStore(STORAGE.favorites, favorites)) {
+      announce('Could not save — browser storage is unavailable');
+      return;
+    }
+    renderFavorites();
+    announce('Saved “' + entry.name + '”');
+  }
+
+  function renderFavorites() {
+    var favorites = loadFavorites();
+    var list = $('favs');
+    list.textContent = '';
+
+    $('favCount').textContent = String(favorites.length);
+    $('favEmpty').hidden = favorites.length > 0;
+
+    favorites.forEach(function (fav) {
+      var li = document.createElement('li');
+      li.className = 'fav';
+      li.dataset.id = fav.id;
+
+      var apply = document.createElement('button');
+      apply.type = 'button';
+      apply.className = 'fav__apply';
+      apply.dataset.action = 'apply';
+      apply.setAttribute('aria-label',
+        'Apply ' + fav.name + ': ' + fav.palette.length + ' colours, ' +
+        fav.fonts.heading.name + ' with ' + fav.fonts.body.name);
+
+      var strip = '<span class="fav__strip" aria-hidden="true">' +
+        fav.palette.map(function (c) { return '<span style="background:' + c + '"></span>'; }).join('') +
+        '</span>';
+
+      apply.innerHTML = strip +
+        '<span class="fav__name">' + escapeHtml(fav.name) + '</span>' +
+        '<span class="fav__fonts">' + escapeHtml(fav.fonts.heading.name + ' + ' + fav.fonts.body.name) + '</span>';
+
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'fav__del';
+      del.dataset.action = 'delete';
+      del.setAttribute('aria-label', 'Delete ' + fav.name);
+      del.innerHTML = '<span aria-hidden="true">✕</span>';
+
+      li.appendChild(apply);
+      li.appendChild(del);
+      list.appendChild(li);
+    });
+  }
+
+  /* Favorite names come from our own vocabulary, but escape anyway — the value
+     round-trips through localStorage, which a user can edit. */
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function applyFavorite(id) {
+    var fav = loadFavorites().filter(function (f) { return f.id === id; })[0];
+    if (!fav) { return; }
+    applyCombination({
+      palette: fav.palette,
+      scheme: fav.scheme || 'saved',
+      mood: fav.mood || 'Saved',
+      fonts: fav.fonts
+    });
+    announce('Applied “' + (fav.name || 'saved combination') + '”');
+  }
+
+  /* Play the exit transition before removing the node (element.remove() alone
+     is instantaneous and would skip the animation). */
+  function deleteFavorite(id, node) {
+    var favorites = loadFavorites().filter(function (f) { return f.id !== id; });
+    writeStore(STORAGE.favorites, favorites);
+
+    var finish = function () {
+      node.remove();
+      $('favCount').textContent = String(favorites.length);
+      $('favEmpty').hidden = favorites.length > 0;
+    };
+
+    node.hidden = true;
+    var animations = node.getAnimations ? node.getAnimations() : [];
+    if (animations.length) {
+      Promise.race([
+        Promise.allSettled(animations.map(function (a) { return a.finished; })),
+        new Promise(function (r) { setTimeout(r, 400); })
+      ]).then(finish);
+    } else {
+      finish();
+    }
+    announce('Deleted');
+  }
+
+  /* ======================================================================
+     Presets
+     ====================================================================== */
+
+  function renderPresets() {
+    var wrap = $('presets');
+    PRESETS.forEach(function (preset) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip';
+      btn.dataset.preset = preset.id;
+      btn.setAttribute('aria-pressed', 'false');
+      btn.textContent = preset.name;
+      wrap.appendChild(btn);
+    });
+  }
+
+  function markActivePreset() {
+    Array.prototype.forEach.call($('presets').children, function (btn) {
+      btn.setAttribute('aria-pressed', btn.dataset.preset === current.presetId ? 'true' : 'false');
+    });
+  }
+
+  /* ======================================================================
+     Theme
+     ====================================================================== */
+
+  var systemDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  var meta = document.querySelector('meta[name="color-scheme"]');
+
+  function storedTheme() {
+    var s = readStore(STORAGE.settings, {});
+    return (s && (s.theme === 'light' || s.theme === 'dark')) ? s.theme : null;
+  }
+
+  function resolvedTheme() {
+    return storedTheme() || (systemDark && systemDark.matches ? 'dark' : 'light');
+  }
+
+  /* Pinning is explicit: the stored value is the exact scheme, never
+     "the opposite of whatever the OS says today". */
+  function setTheme(theme) {
+    var root = document.documentElement;
+    root.classList.toggle('theme-dark', theme === 'dark');
+    root.classList.toggle('theme-light', theme === 'light');
+    if (meta) { meta.content = theme; }
+
+    var settings = readStore(STORAGE.settings, {});
+    if (typeof settings !== 'object' || settings === null) { settings = {}; }
+    settings.theme = theme;
+    writeStore(STORAGE.settings, settings);
+
+    syncThemeButton();
+  }
+
+  function syncThemeButton() {
+    var dark = resolvedTheme() === 'dark';
+    $('themeToggle').setAttribute('aria-pressed', dark ? 'true' : 'false');
+    $('themeIcon').textContent = dark ? '☀' : '☾';
+  }
+
+  /* ======================================================================
+     Events
+     ====================================================================== */
+
+  function wireEvents() {
+    $('shuffleBtn').addEventListener('click', shuffle);
+    $('saveBtn').addEventListener('click', saveFavorite);
+    $('copyCssBtn').addEventListener('click', function () {
+      copyAndAnnounce(exportCSSVars(), 'CSS variables copied');
+    });
+    $('copyJsonBtn').addEventListener('click', function () {
+      copyAndAnnounce(exportJSON(), 'JSON copied');
+    });
+    $('downloadJsonBtn').addEventListener('click', downloadJSON);
+
+    $('themeToggle').addEventListener('click', function () {
+      setTheme(resolvedTheme() === 'dark' ? 'light' : 'dark');
+    });
+
+    /* Keep the toggle label truthful if the OS flips while nothing is pinned. */
+    if (systemDark && systemDark.addEventListener) {
+      systemDark.addEventListener('change', function () { if (!storedTheme()) { syncThemeButton(); } });
+    }
+
+    /* Delegated: swatches are replaced on every shuffle. */
+    $('swatches').addEventListener('click', function (event) {
+      var btn = event.target.closest('.swatch');
+      if (!btn) { return; }
+      copyAndAnnounce(btn.dataset.hex, 'Copied ' + btn.dataset.hex.toUpperCase());
+    });
+
+    $('presets').addEventListener('click', function (event) {
+      var btn = event.target.closest('[data-preset]');
+      if (!btn) { return; }
+      var preset = PRESETS.filter(function (p) { return p.id === btn.dataset.preset; })[0];
+      if (!preset) { return; }
+      applyCombination(comboFromPreset(preset));
+      announce(preset.name + ' applied');
+    });
+
+    $('favs').addEventListener('click', function (event) {
+      var btn = event.target.closest('[data-action]');
+      if (!btn) { return; }
+      var li = btn.closest('.fav');
+      if (btn.dataset.action === 'apply') { applyFavorite(li.dataset.id); }
+      else { deleteFavorite(li.dataset.id, li); }
+    });
+
+    document.addEventListener('keydown', onKeydown);
+  }
+
+  /*
+    Shortcuts stand down whenever they would fight the browser's own behaviour:
+    inside form fields, with a modifier held (so Ctrl/Cmd+C still copies a
+    selection), and when a control has focus — Space belongs to that control.
+  */
+  function onKeydown(event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) { return; }
+
+    var target = event.target;
+    var tag = target && target.tagName ? target.tagName : '';
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (target && target.isContentEditable)) { return; }
+
+    var onControl = /^(BUTTON|A|SUMMARY)$/.test(tag);
+    var key = event.key;
+
+    if (key === ' ' || key === 'Spacebar' || event.code === 'Space') {
+      if (onControl) { return; }
+      event.preventDefault(); /* stop the page from scrolling */
+      shuffle();
+      return;
+    }
+
+    if (key === 's' || key === 'S') { event.preventDefault(); saveFavorite(); return; }
+    if (key === 'c' || key === 'C') {
+      event.preventDefault();
+      copyAndAnnounce(exportCSSVars(), 'CSS variables copied');
+    }
+  }
+
+  /* ======================================================================
+     Init
+     ====================================================================== */
+
+  function init() {
+    renderPresets();
+    syncThemeButton();
+    renderFavorites();
+    wireEvents();
+    /* Acceptance criterion: the page opens on "Minimal", never empty. */
+    applyCombination(comboFromPreset(PRESETS[0]));
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
